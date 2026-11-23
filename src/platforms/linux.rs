@@ -1,4 +1,5 @@
 use nix::unistd::{fork, setsid, ForkResult};
+use rand::seq::IndexedRandom;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -6,6 +7,7 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::Duration;
 
+use crate::name_color::get_color_by_name;
 use crate::platforms::rainbow::hsv_to_rgb;
 use crate::platforms::KeyboardBackend;
 
@@ -52,27 +54,29 @@ impl KeyboardBackend for KeyboardController {
     }
 
     fn random_color(&self) -> (u8, u8, u8) {
-        let choice = rand::random_range(0..17);
-        match choice {
-            0 => (255, 0, 0),
-            1 => (0, 255, 0),
-            2 => (0, 0, 255),
-            3 => (255, 255, 255),
-            4 => (255, 255, 0),
-            5 => (0, 255, 255),
-            6 => (255, 0, 255),
-            7 => (255, 128, 0),
-            8 => (255, 0, 127),
-            9 => (0, 128, 128),
-            10 => (127, 0, 255),
-            11 => (127, 255, 0),
-            12 => (255, 180, 50),
-            13 => (100, 100, 100),
-            14 => (128, 0, 255),
-            15 => (165, 42, 42),
-            16 => (173, 216, 230),
-            _ => unreachable!(),
-        }
+        let colors = [
+            "red",
+            "green",
+            "blue",
+            "white",
+            "yellow",
+            "cyan",
+            "magenta",
+            "orange",
+            "pink",
+            "turquoise",
+            "violet",
+            "lime",
+            "golden",
+            "gray",
+            "purple",
+            "brown",
+            "light_blue",
+        ];
+
+        let mut rng = rand::rng();
+        let chosen_name = colors.choose(&mut rng).unwrap();
+        get_color_by_name(chosen_name).unwrap()
     }
 
     fn set_background(&self, on: bool) -> Result<(), String> {
@@ -143,8 +147,7 @@ impl KeyboardBackend for KeyboardController {
     }
 
     fn set_background_breath(&self, color_name: &str) -> Result<(), String> {
-        let (r, g, b) =
-            crate::name_color::get_color_by_name(color_name).map_err(|e| e.to_string())?;
+        let (r, g, b) = get_color_by_name(color_name).map_err(|e| e.to_string())?;
 
         // Проверяем, не запущен ли уже демон
         if Path::new(PID_FILE).exists() {

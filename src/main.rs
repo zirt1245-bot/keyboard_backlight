@@ -29,7 +29,7 @@ struct Cli {
     #[arg(short, long)]
     color: Option<String>,
 
-    /// Random color (Linux only)
+    /// Random color
     #[arg(short, long)]
     random: bool,
 

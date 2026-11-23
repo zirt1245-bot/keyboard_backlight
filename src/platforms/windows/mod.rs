@@ -1,6 +1,7 @@
 pub mod keyboard;
 pub mod wmi;
 
+use rand::seq::IndexedRandom;
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -70,10 +71,30 @@ impl KeyboardBackend for KeyboardController {
         self.stop_service()
     }
 
-    /// Random color — under development for Windows
     fn random_color(&self) -> (u8, u8, u8) {
-        eprintln!("⚠️ Random color not yet implemented on Windows");
-        (255, 255, 255) // default white as placeholder
+        let colors = [
+            "red",
+            "green",
+            "blue",
+            "white",
+            "yellow",
+            "cyan",
+            "magenta",
+            "orange",
+            "pink",
+            "turquoise",
+            "violet",
+            "lime",
+            "golden",
+            "gray",
+            "purple",
+            "brown",
+            "light_blue",
+        ];
+
+        let mut rng = rand::rng();
+        let chosen_name = colors.choose(&mut rng).unwrap();
+        crate::name_color::get_color_by_name(chosen_name).unwrap()
     }
 }
 
