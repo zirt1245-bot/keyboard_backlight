@@ -1,5 +1,4 @@
 use nix::unistd::{fork, setsid, ForkResult};
-use rand::seq::IndexedRandom;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -51,32 +50,6 @@ impl KeyboardBackend for KeyboardController {
         let final_brightness = (new_brightness.min(255)) as u8;
         fs::write(OFF_ON, final_brightness.to_string())
             .map_err(|e| format!("Failed to set brightness: {}", e))
-    }
-
-    fn random_color(&self) -> (u8, u8, u8) {
-        let colors = [
-            "red",
-            "green",
-            "blue",
-            "white",
-            "yellow",
-            "cyan",
-            "magenta",
-            "orange",
-            "pink",
-            "turquoise",
-            "violet",
-            "lime",
-            "golden",
-            "gray",
-            "purple",
-            "brown",
-            "light_blue",
-        ];
-
-        let mut rng = rand::rng();
-        let chosen_name = colors.choose(&mut rng).unwrap();
-        get_color_by_name(chosen_name).unwrap()
     }
 
     fn set_background(&self, on: bool) -> Result<(), String> {

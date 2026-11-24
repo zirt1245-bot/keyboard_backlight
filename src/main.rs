@@ -10,10 +10,10 @@ use platforms::KeyboardBackend;
 #[command(
     name = "Backlight",
     version,
-    about = "Changes the color of the keyboard"
+    about = "Control keyboard backlight color and effects"
 )]
 struct Cli {
-    /// Your RGB: --rgb 0 0 0
+    /// Set custom RGB color (e.g., --rgb 255 0 0)
     #[arg(long, num_args = 3, value_names = ["RED", "GREEN", "BLUE"])]
     rgb: Option<Vec<u8>>,
 
@@ -25,23 +25,19 @@ struct Cli {
     #[arg(long)]
     on: bool,
 
-    /// Color by name: red, green, blue, etc
+    /// Set color by name: red, green, blue, etc., or random
     #[arg(short, long)]
     color: Option<String>,
-
-    /// Random color
-    #[arg(short, long)]
-    random: bool,
 
     /// Brightness (Windows: 1-4, Linux: 0-255 or 0%-100%)
     #[arg(short, long)]
     brightness: Option<String>,
 
-    /// Background rainbow
+    /// Background rainbow effect
     #[arg(long)]
     back_rainbow: bool,
 
-    /// Background breathing with your color: red, green, blue, etc (white by default)
+    /// Background breathing effect: red, green, blue, etc., or random (white by default)
     #[arg(long, num_args = 0..=1, default_missing_value = "white")]
     back_breath: Option<String>,
 
@@ -108,13 +104,6 @@ fn main() {
         }
     }
 
-    if cli.random {
-        let (r, g, b) = kb.random_color();
-        if let Err(e) = kb.set_color(r, g, b) {
-            eprintln!("✗ Error setting color: {}", e);
-        }
-    }
-
     if let Some(brightness_input) = cli.brightness {
         if let Err(e) = kb.set_brightness(&brightness_input) {
             eprintln!("✗ Error: {}", e);
@@ -136,7 +125,7 @@ fn main() {
             }
             Err(e) => eprintln!("✗ {}", e),
         }
-    }
+    };
 
     if cli.stop {
         if let Err(e) = kb.set_stop() {

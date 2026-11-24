@@ -70,32 +70,6 @@ impl KeyboardBackend for KeyboardController {
     fn set_stop(&self) -> Result<(), String> {
         self.stop_service()
     }
-
-    fn random_color(&self) -> (u8, u8, u8) {
-        let colors = [
-            "red",
-            "green",
-            "blue",
-            "white",
-            "yellow",
-            "cyan",
-            "magenta",
-            "orange",
-            "pink",
-            "turquoise",
-            "violet",
-            "lime",
-            "golden",
-            "gray",
-            "purple",
-            "brown",
-            "light_blue",
-        ];
-
-        let mut rng = rand::rng();
-        let chosen_name = colors.choose(&mut rng).unwrap();
-        crate::name_color::get_color_by_name(chosen_name).unwrap()
-    }
 }
 
 impl KeyboardController {

@@ -1,4 +1,5 @@
 use colored::Colorize;
+use rand::seq::IndexedRandom;
 
 pub fn get_color_by_name(name: &str) -> Result<(u8, u8, u8), String> {
     match name.to_lowercase().as_str() {
@@ -19,11 +20,39 @@ pub fn get_color_by_name(name: &str) -> Result<(u8, u8, u8), String> {
         "purple" => Ok((128, 0, 255)),
         "brown" => Ok((165, 42, 42)),
         "light_blue" => Ok((173, 216, 230)),
+
+        "random" => Ok(random_color()),
         _ => {
             show_available_colors(name);
             Err(format!("Unknown color: '{}'", name))
         }
     }
+}
+
+pub fn random_color() -> (u8, u8, u8) {
+    let colors = [
+        "red",
+        "green",
+        "blue",
+        "white",
+        "yellow",
+        "cyan",
+        "magenta",
+        "orange",
+        "pink",
+        "turquoise",
+        "violet",
+        "lime",
+        "golden",
+        "gray",
+        "purple",
+        "brown",
+        "light_blue",
+    ];
+
+    let mut rng = rand::rng();
+    let chosen_name = colors.choose(&mut rng).unwrap();
+    get_color_by_name(chosen_name).unwrap()
 }
 
 fn show_available_colors(_unknown: &str) {
