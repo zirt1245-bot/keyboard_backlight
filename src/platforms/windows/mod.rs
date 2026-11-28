@@ -56,7 +56,7 @@ impl KeyboardBackend for KeyboardController {
         }
     }
 
-    fn set_background(&self, on: bool) -> Result<(), String> {
+    fn set_background_rainbow(&self, on: bool) -> Result<(), String> {
         if !on {
             return self.stop_service();
         }
@@ -65,6 +65,11 @@ impl KeyboardBackend for KeyboardController {
 
     fn set_background_breath(&self, color_name: &str) -> Result<(), String> {
         self.spawn_daemon(&["--back-breath".to_string(), color_name.to_string()])
+    }
+
+    fn set_background_christmas(&self, on: bool) -> Result<(), String> {
+        println!("in development");
+        Ok(())
     }
 
     fn set_stop(&self) -> Result<(), String> {

@@ -41,6 +41,10 @@ struct Cli {
     #[arg(long, num_args = 0..=1, default_missing_value = "white")]
     back_breath: Option<String>,
 
+    /// Christmas effect
+    #[arg(long)]
+    back_christmas: bool,
+
     /// Stop backgound effect
     #[arg(long)]
     stop: bool,
@@ -111,7 +115,7 @@ fn main() {
     }
 
     if cli.back_rainbow {
-        if let Err(e) = kb.set_background(true) {
+        if let Err(e) = kb.set_background_rainbow(true) {
             eprintln!("✗ Error setting background: {}", e);
         }
     }
@@ -126,6 +130,12 @@ fn main() {
             Err(e) => eprintln!("✗ {}", e),
         }
     };
+
+    if cli.back_christmas {
+        if let Err(e) = kb.set_background_christmas(true) {
+            eprintln!("✗ Error setting background: {}", e)
+        }
+    }
 
     if cli.stop {
         if let Err(e) = kb.set_stop() {
