@@ -1,7 +1,6 @@
 pub mod keyboard;
 pub mod wmi;
 
-use rand::seq::IndexedRandom;
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -68,8 +67,14 @@ impl KeyboardBackend for KeyboardController {
     }
 
     fn set_background_christmas(&self, on: bool) -> Result<(), String> {
-        println!("in development");
-        Ok(())
+        if !on {
+            return self.stop_service();
+        }
+        self.spawn_daemon(&["--back-christmas".to_string()])
+    }
+
+    fn set_background_listen_openrgb(&self, on: bool) -> Result<(), String> {
+        println!("in developen")
     }
 
     fn set_stop(&self) -> Result<(), String> {
@@ -108,6 +113,20 @@ impl KeyboardController {
 
         println!("✓ Daemon started (PID: {})", pid);
         Ok(())
+    }
+
+    pub fn run_christmas(&self) {
+        let start_time = Instant::now();
+        loop {
+            let elapsed = start_time.elapsed().as_secs_f32();
+            let phase = (f32::sin(elapsed * 2.5) + 1.0) / 2.0;
+            let r = 255;
+            let gb = (255.0 * phase).round() as u8;
+            if self.set_color(r, gb, gb).is_err() {
+                return;
+            }
+            sleep(Duration::from_millis(16));
+        }
     }
 
     pub fn run_breath(&self, base_r: u8, base_g: u8, base_b: u8) {
@@ -173,7 +192,7 @@ impl KeyboardController {
         fs::remove_file(&pid_file).ok();
 
         if status.success() {
-            println!("✓ Rainbow daemon stopped");
+            println!("✓ Daemon stopped");
             Ok(())
         } else {
             Err("Failed to stop daemon".to_string())

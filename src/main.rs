@@ -49,6 +49,10 @@ struct Cli {
     #[arg(long)]
     stop: bool,
 
+    /// Listen for OpenRGB E1.31 packets (127.0.0.1:5568)
+    #[arg(long)]
+    openrgb: bool,
+
     #[arg(long, hide = true)]
     internal_daemon: bool,
 }
@@ -66,15 +70,18 @@ fn main() {
 
     #[cfg(target_os = "windows")]
     if cli.internal_daemon {
-        match cli.back_breath {
-            Some(color_name) => match get_color_by_name(&color_name) {
+        if cli.back_christmas {
+            kb.run_christmas();
+        } else if let Some(color_name) = cli.back_breath {
+            match get_color_by_name(&color_name) {
                 Ok((r, g, b)) => kb.run_breath(r, g, b),
                 Err(e) => {
                     eprintln!("✗ {}", e);
                     std::process::exit(1);
                 }
-            },
-            None => kb.run_rainbow(),
+            }
+        } else {
+            kb.run_rainbow();
         }
         return;
     }
@@ -134,6 +141,12 @@ fn main() {
     if cli.back_christmas {
         if let Err(e) = kb.set_background_christmas(true) {
             eprintln!("✗ Error setting background: {}", e)
+        }
+    }
+
+    if cli.openrgb {
+        if let Err(e) = kb.set_background_listen_openrgb(true) {
+            eprintln!("✗ Error setting background OpenRGB: {}", e)
         }
     }
 

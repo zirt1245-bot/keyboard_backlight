@@ -19,5 +19,6 @@ pub trait KeyboardBackend {
     fn set_background_rainbow(&self, on: bool) -> Result<(), String>;
     fn set_background_breath(&self, color_name: &str) -> Result<(), String>;
     fn set_background_christmas(&self, on: bool) -> Result<(), String>;
+    fn set_background_listen_openrgb(&self, on: bool) -> Result<(), String>;
     fn set_stop(&self) -> Result<(), String>;
 }
