@@ -2,6 +2,8 @@ pub mod keyboard;
 pub mod wmi;
 
 use std::fs;
+use std::io;
+use std::net::UdpSocket;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -14,6 +16,8 @@ use crate::platforms::KeyboardBackend;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const DETACHED_PROCESS: u32 = 0x00000008;
+
+const E131_HEADER_ID: &[u8; 12] = b"ASC-E1.17\0\0\0";
 
 fn get_pid_file() -> String {
     std::env::temp_dir()
@@ -74,7 +78,10 @@ impl KeyboardBackend for KeyboardController {
     }
 
     fn set_background_listen_openrgb(&self, on: bool) -> Result<(), String> {
-        println!("in developen")
+        if !on {
+            return self.stop_service();
+        }
+        self.spawn_daemon(&["--openrgb".to_string()])
     }
 
     fn set_stop(&self) -> Result<(), String> {
@@ -165,6 +172,39 @@ impl KeyboardController {
             }
 
             thread::sleep(Duration::from_millis(16));
+        }
+    }
+
+    pub fn run_e131_server<F>(&self, bind_addr: &str, mut apply_color: F) -> io::Result<()>
+    where
+        F: FnMut(u8, u8, u8),
+    {
+        let socket = UdpSocket::bind(bind_addr)?;
+        // Стандартный максимальный размер пакета E1.31 — 638 байт
+        let mut buf = [0u8; 640];
+        let mut last_rgb: Option<(u8, u8, u8)> = None;
+
+        loop {
+            // Блокирующее чтение: поток спит и не грузит CPU, пока не придет пакет
+            let (len, _addr) = socket.recv_from(&mut buf)?;
+
+            // Проверяем, что пакет достаточно длинный и это действительно E1.31
+            if len >= 129
+                && &buf[4..16] == E131_HEADER_ID
+                && &buf[18..22] == &[0, 0, 0, 4]
+                && buf[125] == 0
+            {
+                let r = buf[126];
+                let g = buf[127];
+                let b = buf[128];
+                let current_rgb = (r, g, b);
+
+                // Обновляем подсветку только если цвет реально изменился
+                if last_rgb != Some(current_rgb) {
+                    apply_color(r, g, b);
+                    last_rgb = Some(current_rgb);
+                }
+            }
         }
     }
 

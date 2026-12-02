@@ -49,7 +49,7 @@ struct Cli {
     #[arg(long)]
     stop: bool,
 
-    /// Listen for OpenRGB E1.31 packets (127.0.0.1:5568)
+    /// Listen for OpenRGB E1.31 packets (127.0.0.1:5568, still buggy on Windows)
     #[arg(long)]
     openrgb: bool,
 
@@ -70,7 +70,15 @@ fn main() {
 
     #[cfg(target_os = "windows")]
     if cli.internal_daemon {
-        if cli.back_christmas {
+        if cli.openrgb {
+            if let Err(e) = kb.run_e131_server("127.0.0.1:5568", |r, g, b| {
+                if let Err(e) = kb.set_color(r, g, b) {
+                    eprintln!("Error in set_color in cli.openrgb: {}", e);
+                }
+            }) {
+                eprintln!("Error running E1.31 server: {}", e);
+            };
+        } else if cli.back_christmas {
             kb.run_christmas();
         } else if let Some(color_name) = cli.back_breath {
             match get_color_by_name(&color_name) {
