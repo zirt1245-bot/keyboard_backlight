@@ -49,7 +49,7 @@ struct Cli {
     #[arg(long)]
     stop: bool,
 
-    /// Listen for OpenRGB E1.31 packets (127.0.0.1:5568, still buggy on Windows)
+    /// Listen for OpenRGB E1.31 packets (127.0.0.1:5568, E1:31)
     #[arg(long)]
     openrgb: bool,
 
@@ -163,6 +163,4 @@ fn main() {
             eprintln!("✗ Error stopping background: {}", e);
         }
     }
-
-    println!("Done!");
 }

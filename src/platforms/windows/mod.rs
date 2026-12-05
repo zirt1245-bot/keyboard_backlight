@@ -33,9 +33,7 @@ pub struct KeyboardController {
 impl KeyboardBackend for KeyboardController {
     fn set_color(&self, r: u8, g: u8, b: u8) -> Result<(), String> {
         self.controller
-            .set_color(keyboard::Rgb::R, r, g, b)
-            .and_then(|_| self.controller.set_color(keyboard::Rgb::G, r, g, b))
-            .and_then(|_| self.controller.set_color(keyboard::Rgb::B, r, g, b))
+            .set_color(r, g, b)
             .map_err(|e| format!("{:?}", e))
     }
 
@@ -180,29 +178,45 @@ impl KeyboardController {
         F: FnMut(u8, u8, u8),
     {
         let socket = UdpSocket::bind(bind_addr)?;
-        // Стандартный максимальный размер пакета E1.31 — 638 байт
+        socket.set_nonblocking(true)?;
+
         let mut buf = [0u8; 640];
         let mut last_rgb: Option<(u8, u8, u8)> = None;
 
+        const MAX_DRAIN_PER_PASS: usize = 128;
+
         loop {
-            // Блокирующее чтение: поток спит и не грузит CPU, пока не придет пакет
-            let (len, _addr) = socket.recv_from(&mut buf)?;
+            let (len, _addr) = match socket.recv_from(&mut buf) {
+                Ok(received) => received,
+                // Пакетов пока нет — короткая пауза, чтобы не жечь CPU вхолостую
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    sleep(Duration::from_millis(1));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
 
-            // Проверяем, что пакет достаточно длинный и это действительно E1.31
-            if len >= 129
-                && &buf[4..16] == E131_HEADER_ID
-                && &buf[18..22] == &[0, 0, 0, 4]
-                && buf[125] == 0
-            {
-                let r = buf[126];
-                let g = buf[127];
-                let b = buf[128];
-                let current_rgb = (r, g, b);
+            // Первый пакет за проход + всё, что уже успело накопиться.
+            // Оставляем последний валидный цвет, остальные кадры отбрасываем.
+            let mut latest_rgb = parse_e131_packet(&buf[..len]);
 
-                // Обновляем подсветку только если цвет реально изменился
-                if last_rgb != Some(current_rgb) {
-                    apply_color(r, g, b);
-                    last_rgb = Some(current_rgb);
+            for _ in 0..MAX_DRAIN_PER_PASS {
+                match socket.recv_from(&mut buf) {
+                    Ok((len, _addr)) => {
+                        if let Some(rgb) = parse_e131_packet(&buf[..len]) {
+                            latest_rgb = Some(rgb);
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(e) => return Err(e),
+                }
+            }
+
+            // Обновляем подсветку только если итоговый цвет реально изменился
+            if let Some(rgb) = latest_rgb {
+                if last_rgb != Some(rgb) {
+                    apply_color(rgb.0, rgb.1, rgb.2);
+                    last_rgb = Some(rgb);
                 }
             }
         }
@@ -240,6 +254,22 @@ impl KeyboardController {
     }
 }
 
+fn parse_e131_packet(packet: &[u8]) -> Option<(u8, u8, u8)> {
+    // 4..16   — ACN packet identifier ("ASC-E1.17\0\0\0")
+    // 18..22  — вектор DMP (0x00000004)
+    // 125     — start code (0x00 = данные RGB)
+    // 126..129 — первый пиксель
+    if packet.len() >= 129
+        && &packet[4..16] == E131_HEADER_ID
+        && &packet[18..22] == &[0, 0, 0, 4]
+        && packet[125] == 0
+    {
+        Some((packet[126], packet[127], packet[128]))
+    } else {
+        None
+    }
+}
+
 fn is_process_running(pid: u32) -> bool {
     Command::new("tasklist")
         .args(&["/FI", &format!("PID eq {}", pid)])
@@ -261,5 +291,48 @@ pub fn init_backend() -> Result<KeyboardController, String> {
             eprintln!("Make sure you are running as Administrator");
             Err(format!("WMI initialization failed: {:?}", e))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Собирает минимальный валидный пакет E1.31 с заданным цветом.
+    fn e131_packet(r: u8, g: u8, b: u8) -> [u8; 129] {
+        let mut packet = [0u8; 129];
+        packet[4..16].copy_from_slice(E131_HEADER_ID);
+        packet[18..22].copy_from_slice(&[0, 0, 0, 4]);
+        packet[125] = 0;
+        packet[126] = r;
+        packet[127] = g;
+        packet[128] = b;
+        packet
+    }
+
+    #[test]
+    fn parses_valid_e131_packet() {
+        let packet = e131_packet(10, 20, 30);
+        assert_eq!(parse_e131_packet(&packet), Some((10, 20, 30)));
+    }
+
+    #[test]
+    fn rejects_short_packet() {
+        let packet = e131_packet(10, 20, 30);
+        assert_eq!(parse_e131_packet(&packet[..128]), None);
+    }
+
+    #[test]
+    fn rejects_wrong_header() {
+        let mut packet = e131_packet(10, 20, 30);
+        packet[4] = 0;
+        assert_eq!(parse_e131_packet(&packet), None);
+    }
+
+    #[test]
+    fn rejects_non_zero_start_code() {
+        let mut packet = e131_packet(10, 20, 30);
+        packet[125] = 1;
+        assert_eq!(parse_e131_packet(&packet), None);
     }
 }

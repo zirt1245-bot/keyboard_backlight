@@ -5,9 +5,7 @@
 use crate::platforms::windows::wmi::WmiConnection;
 use windows::core::Result;
 
-const R_RGB: u64 = 0xF000_0000; // -268435456 as i32
-const G_RGB: u64 = 0xF200_0000; // -234881024 as i32
-const B_RGB: u64 = 0xF100_0000; // -251658240 as i32
+const COLOR_CMD: u64 = 0xF000_0000; // -268435456 as i32
 
 // ── KB power ─────────────────────────────────────────────────────────────────
 const KB_DISABLE: u32 = 3_758_096_391; // wmiDisableKBcode
@@ -23,13 +21,6 @@ const BRIGHTNESS: [u32; 5] = [
     4_093_640_895, // 4: maximum brightness
 ];
 
-#[derive(Debug, Clone, Copy)]
-pub enum Rgb {
-    R,
-    G,
-    B,
-}
-
 pub struct KeyboardController {
     wmi: WmiConnection,
 }
@@ -41,19 +32,12 @@ impl KeyboardController {
         })
     }
 
-    pub fn set_color(&self, rgb: Rgb, r: u8, g: u8, b: u8) -> Result<()> {
-        let zone_flag = match rgb {
-            Rgb::R => R_RGB,
-            Rgb::G => G_RGB,
-            Rgb::B => B_RGB,
-        };
-
+    pub fn set_color(&self, r: u8, g: u8, b: u8) -> Result<()> {
         // Scale blue to 0-200 range (as LEDLib does)
         let b_scaled = (b as f64 * 200.0 / 255.0).round() as u64;
 
         let packet: u64 = (b_scaled << 16) | (g as u64) | ((r as u64) << 8);
-        let packet = (packet | zone_flag) as u32;
-
+        let packet = (packet | COLOR_CMD) as u32;
         self.wmi.invoke_kb(packet)
     }
 

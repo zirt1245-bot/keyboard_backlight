@@ -1,12 +1,17 @@
 use windows::{
-    core::{Result, BSTR, VARIANT},
-    Win32::System::{
-        Com::{
-            CoCreateInstance, CoInitializeEx, CoInitializeSecurity, CoSetProxyBlanket,
-            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_PKT_PRIVACY,
-            RPC_C_IMP_LEVEL_IMPERSONATE,
+    core::{Error, Result, BSTR, VARIANT},
+    Win32::{
+        Foundation::{E_FAIL, RPC_E_CHANGED_MODE, RPC_E_TOO_LATE},
+        System::{
+            Com::{
+                CoCreateInstance, CoInitializeEx, CoInitializeSecurity, CoSetProxyBlanket,
+                CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE,
+                RPC_C_AUTHN_LEVEL_PKT_PRIVACY, RPC_C_IMP_LEVEL_IMPERSONATE,
+            },
+            Wmi::{
+                IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_GENERIC_FLAG_TYPE,
+            },
         },
-        Wmi::{IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_GENERIC_FLAG_TYPE},
     },
 };
 
@@ -14,24 +19,37 @@ const WMI_NAMESPACE: &str = r"root\WMI";
 const WMI_INSTANCE: &str = r"CLEVO_GET.InstanceName='ACPI\PNP0C14\0_0'";
 const METHOD_KB: &str = "SetKBLED";
 
-#[allow(dead_code)]
-const METHOD_SCF: &str = "SystemControlFunction";
+// Значения из Windows SDK. RPC_C_AUTHN_WINNT лежит в Win32::System::Rpc, но
+// ради одной константы тянуть отдельную cargo-фичу не хочется, поэтому держим
+// локальную копию с понятным именем (было просто "10").
+const RPC_C_AUTHN_WINNT: u32 = 10;
+const RPC_C_AUTHZ_NONE: u32 = 0;
 
 pub struct WmiConnection {
     services: IWbemServices,
-    class: IWbemClassObject,
-    #[allow(dead_code)]
-    instance: IWbemClassObject,
+    /// Готовый экземпляр входных параметров SetKBLED.
+    /// Создаётся один раз, при каждом вызове в него просто кладётся новое Data.
+    kb_in_params: IWbemClassObject,
+    /// Заранее созданные строки, чтобы не аллоцировать BSTR на каждый кадр.
+    kb_method: BSTR,
+    data_name: BSTR,
+    instance_path: BSTR,
 }
 
 impl WmiConnection {
     pub fn new() -> Result<Self> {
         unsafe {
-            // 1. Инициализация COM
-            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            // 1. Инициализация COM.
+            // RPC_E_CHANGED_MODE означает, что COM уже инициализирован в другом
+            // режиме — это не повод падать, просто продолжаем.
+            let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+            if hr.is_err() && hr != RPC_E_CHANGED_MODE {
+                return Err(hr.into());
+            }
 
-            // 2. Инициализация безопасности COM — обязательно для WMI
-            CoInitializeSecurity(
+            // 2. Инициализация безопасности COM — обязательно для WMI.
+            // RPC_E_TOO_LATE = безопасность уже настроена ранее, это норма.
+            if let Err(err) = CoInitializeSecurity(
                 None,                          // pSecDesc
                 -1,                            // cAuthSvc (-1 = default)
                 None,                          // asAuthSvc
@@ -41,9 +59,11 @@ impl WmiConnection {
                 None,                          // pAuthList
                 EOAC_NONE,                     // dwCapabilities
                 None,                          // pReserved3
-            )
-            .ok()
-            .expect("Ошибка в WmiConnection");
+            ) {
+                if err.code() != RPC_E_TOO_LATE {
+                    return Err(err);
+                }
+            }
 
             // 3. Создать WMI locator
             let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)?;
@@ -62,8 +82,8 @@ impl WmiConnection {
             // 5. Установить прокси безопасность на services
             CoSetProxyBlanket(
                 &services,
-                10, // RPC_C_AUTHN_WINNT
-                0,  // RPC_C_AUTHZ_NONE
+                RPC_C_AUTHN_WINNT, // было магическое 10
+                RPC_C_AUTHZ_NONE,
                 None,
                 RPC_C_AUTHN_LEVEL_PKT_PRIVACY,
                 RPC_C_IMP_LEVEL_IMPERSONATE,
@@ -71,7 +91,8 @@ impl WmiConnection {
                 EOAC_NONE,
             )?;
 
-            // 6. Получить класс CLEVO_GET (для шаблона параметров методов)
+            // 6. Получить класс CLEVO_GET (нужен только как источник сигнатуры
+            //    метода, поэтому после подготовки параметров его можно отпустить).
             let mut class_obj: Option<IWbemClassObject> = None;
             services.GetObject(
                 &BSTR::from("CLEVO_GET"),
@@ -80,63 +101,46 @@ impl WmiConnection {
                 Some(&mut class_obj),
                 None,
             )?;
-            let class = class_obj.expect("CLEVO_GET class not found");
+            let class = class_obj.ok_or_else(|| Error::new(E_FAIL, "CLEVO_GET class not found"))?;
 
-            // 7. Получить конкретный инстанс
-            let mut inst_obj: Option<IWbemClassObject> = None;
-            services.GetObject(
-                &BSTR::from(WMI_INSTANCE),
-                WBEM_GENERIC_FLAG_TYPE(0),
-                None,
-                Some(&mut inst_obj),
-                None,
-            )?;
-            let instance = inst_obj.expect("CLEVO_GET instance not found");
+            // 7. ОДИН раз достаём сигнатуру SetKBLED и создаём шаблон параметров.
+            //    Всё это раньше выполнялось на каждый вызов invoke_kb.
+            let kb_method = BSTR::from(METHOD_KB);
+            let mut in_params_def: Option<IWbemClassObject> = None;
+            let mut out_params_def: Option<IWbemClassObject> = None;
+            class.GetMethod(&kb_method, 0, &mut in_params_def, &mut out_params_def)?;
+            let in_params_def = in_params_def
+                .ok_or_else(|| Error::new(E_FAIL, "SetKBLED method has no in-params"))?;
+            // SpawnInstance создаёт наш собственный объект, который можно
+            // переиспользовать: ExecMethod его только читает, а Put обновляет Data.
+            let kb_in_params = in_params_def.SpawnInstance(0)?;
 
             Ok(Self {
                 services,
-                class,
-                instance,
+                kb_in_params,
+                kb_method,
+                data_name: BSTR::from("Data"),
+                instance_path: BSTR::from(WMI_INSTANCE),
             })
         }
     }
 
     pub fn invoke_kb(&self, data: u32) -> Result<()> {
-        self.invoke(METHOD_KB, data)
-    }
-
-    #[allow(dead_code)]
-    pub fn invoke_scf(&self, data: u32) -> Result<()> {
-        self.invoke(METHOD_SCF, data)
-    }
-
-    fn invoke(&self, method: &str, data: u32) -> Result<()> {
         unsafe {
-            let method_bstr = BSTR::from(method);
-
-            // Получить шаблон входных параметров из класса
-            let mut in_params_def: Option<IWbemClassObject> = None;
-            let mut out_params_def: Option<IWbemClassObject> = None;
-            self.class
-                .GetMethod(&method_bstr, 0, &mut in_params_def, &mut out_params_def)?;
-
-            // Создать экземпляр параметров
-            let in_params = in_params_def
-                .as_ref()
-                .expect("method has no in-params")
-                .SpawnInstance(0)?;
-
-            // Установить Data
+            // Тип оставлен как i32 (VT_I4), как в исходной рабочей версии:
+            // для кодов яркости > i32::MAX WMI корректно трактует те же биты.
             let val = VARIANT::from(data as i32);
-            in_params.Put(&BSTR::from("Data"), 0, &val, 0)?;
 
-            // Вызвать метод
+            // Единственная изменяемая часть на каждый кадр.
+            self.kb_in_params.Put(&self.data_name, 0, &val, 0)?;
+
+            // Сам вызов прошивки. GetMethod/SpawnInstance здесь больше нет.
             self.services.ExecMethod(
-                &BSTR::from(WMI_INSTANCE),
-                &method_bstr,
+                &self.instance_path,
+                &self.kb_method,
                 WBEM_GENERIC_FLAG_TYPE(0),
                 None,
-                &in_params,
+                &self.kb_in_params,
                 None,
                 None,
             )?;
