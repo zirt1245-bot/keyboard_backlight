@@ -11,6 +11,7 @@ use std::thread;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use crate::name_color::get_color_by_name;
 use crate::platforms::rainbow::hsv_to_rgb;
 use crate::platforms::KeyboardBackend;
 
@@ -31,7 +32,12 @@ pub struct KeyboardController {
 }
 
 impl KeyboardBackend for KeyboardController {
-    fn set_color(&self, r: u8, g: u8, b: u8) -> Result<(), String> {
+    fn set_color(&self, color: super::Color) -> Result<(), String> {
+        let (r, g, b) = match color {
+            super::Color::Name(name) => get_color_by_name(name).map_err(|e| e.to_string())?,
+            super::Color::Rgb(r, g, b) => (r, g, b),
+        };
+
         self.controller
             .set_color(r, g, b)
             .map_err(|e| format!("{:?}", e))
@@ -64,8 +70,18 @@ impl KeyboardBackend for KeyboardController {
         self.spawn_daemon(&[])
     }
 
-    fn set_background_breath(&self, color_name: &str) -> Result<(), String> {
-        self.spawn_daemon(&["--back-breath".to_string(), color_name.to_string()])
+    fn set_background_breath(&self, color: super::Color) -> Result<(), String> {
+        let (r, g, b) = match color {
+            super::Color::Name(name) => get_color_by_name(name).map_err(|e| e.to_string())?,
+            super::Color::Rgb(r, g, b) => (r, g, b),
+        };
+
+        self.spawn_daemon(&[
+            "--back-breath".to_string(),
+            r.to_string(),
+            g.to_string(),
+            b.to_string(),
+        ])
     }
 
     fn set_background_christmas(&self, on: bool) -> Result<(), String> {
@@ -127,7 +143,8 @@ impl KeyboardController {
             let phase = (f32::sin(elapsed * 2.5) + 1.0) / 2.0;
             let r = 255;
             let gb = (255.0 * phase).round() as u8;
-            if self.set_color(r, gb, gb).is_err() {
+            // set_color теперь принимает Color, поэтому оборачиваем RGB в Color::Rgb
+            if self.set_color(super::Color::Rgb(r, gb, gb)).is_err() {
                 return;
             }
             sleep(Duration::from_millis(16));
@@ -146,7 +163,7 @@ impl KeyboardController {
             let g = (base_g as f32 * phase).round() as u8;
             let b = (base_b as f32 * phase).round() as u8;
 
-            if let Err(e) = self.set_color(r, g, b) {
+            if let Err(e) = self.set_color(super::Color::Rgb(r, g, b)) {
                 eprintln!("✗ Error in the 'breath' cycle: {}", e);
                 return;
             }
@@ -160,7 +177,7 @@ impl KeyboardController {
         loop {
             let (r, g, b) = hsv_to_rgb(hue, 1.0, 1.0);
 
-            if self.set_color(r, g, b).is_err() {
+            if self.set_color(super::Color::Rgb(r, g, b)).is_err() {
                 break;
             }
 

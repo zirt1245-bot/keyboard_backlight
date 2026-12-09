@@ -29,7 +29,7 @@ Tested on **GIGABYTE G6X9KG** only, but should work on other Clevo-based devices
 
 ```bash
 # Set color by RGB values
-keyboard_backlight --rgb 255 100 50
+keyboard_backlight -c 255 100 50
 
 # Set color by name
 keyboard_backlight --color red

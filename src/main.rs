@@ -22,7 +22,7 @@ fn help_styles() -> Styles {
     about = "Control keyboard backlight color and effects",
     styles = help_styles(),
     arg_required_else_help = true,
-    after_help = "Examples:\n  keyboard_backlight -c red\n  keyboard_backlight --back-breath 255 0 128\n  keyboard_backlight -b 50%",
+    after_help = "Examples:\n  keyboard_backlight -c red\n  keyboard_backlight --back-breath 255 0 128\n  keyboard_backlight -b 50%\n  keyboard_backlight --list-colors",
 )]
 struct Cli {
     /// Turn backlight off
@@ -61,6 +61,10 @@ struct Cli {
     #[arg(long)]
     e131: bool,
 
+    /// Show all available colors and exit
+    #[arg(long)]
+    list_colors: bool,
+
     #[arg(long, hide = true)]
     internal_daemon: bool,
 }
@@ -84,10 +88,23 @@ fn parse_color_args(args: &[String]) -> Result<Color<'_>, String> {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn resolve_color(color: Color<'_>) -> Result<(u8, u8, u8), String> {
+    match color {
+        Color::Name(name) => crate::name_color::get_color_by_name(name),
+        Color::Rgb(r, g, b) => Ok((r, g, b)),
+    }
+}
+
 fn main() {
     // TODO: При переключении любого аргумента проверять на наличие демона и если есть, вывести в терминал предупреждение и спросить "Disable the daemon? y/n"
 
     let cli = Cli::parse();
+
+    if cli.list_colors {
+        name_color::show_available_colors();
+        return;
+    }
 
     // Инициализация
     let kb = match backend::init_backend() {
@@ -103,16 +120,18 @@ fn main() {
     if cli.internal_daemon {
         if cli.e131 {
             if let Err(e) = kb.run_e131_server("127.0.0.1:5568", |r, g, b| {
-                if let Err(e) = kb.set_color(r, g, b) {
-                    eprintln!("Error in set_color in cli.openrgb: {}", e);
+                // set_color теперь принимает Color (порт linux-коммита).
+                if let Err(e) = kb.set_color(Color::Rgb(r, g, b)) {
+                    eprintln!("Error in set_color in cli.e131: {}", e);
                 }
             }) {
                 eprintln!("Error running E1.31 server: {}", e);
             };
         } else if cli.back_christmas {
             kb.run_christmas();
-        } else if let Some(color_name) = cli.back_breath {
-            match get_color_by_name(&color_name) {
+        } else if let Some(args) = &cli.back_breath {
+            // back_breath теперь Option<Vec<String>>: имя ("red") или RGB ("255 0 128").
+            match parse_color_args(args).and_then(resolve_color) {
                 Ok((r, g, b)) => kb.run_breath(r, g, b),
                 Err(e) => {
                     eprintln!("✗ {}", e);

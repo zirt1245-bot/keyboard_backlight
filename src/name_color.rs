@@ -102,7 +102,7 @@ pub fn random_color() -> (u8, u8, u8) {
     chosen_color.rgb
 }
 
-fn show_available_colors() {
+pub fn show_available_colors() {
     println!("\n Available colors:");
     print!("   ");
     for (i, color) in ALL_COLORS.iter().enumerate() {
