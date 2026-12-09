@@ -6,6 +6,7 @@ use clap::Parser;
 use platforms::backend;
 use platforms::Color;
 use platforms::KeyboardBackend;
+use std::io::Write;
 
 fn help_styles() -> Styles {
     Styles::styled()
@@ -61,7 +62,7 @@ struct Cli {
     #[arg(long)]
     e131: bool,
 
-    /// Show all available colors and exit
+    /// Show all available colors
     #[arg(long)]
     list_colors: bool,
 
@@ -97,8 +98,6 @@ fn resolve_color(color: Color<'_>) -> Result<(u8, u8, u8), String> {
 }
 
 fn main() {
-    // TODO: При переключении любого аргумента проверять на наличие демона и если есть, вывести в терминал предупреждение и спросить "Disable the daemon? y/n"
-
     let cli = Cli::parse();
 
     if cli.list_colors {
@@ -120,7 +119,6 @@ fn main() {
     if cli.internal_daemon {
         if cli.e131 {
             if let Err(e) = kb.run_e131_server("127.0.0.1:5568", |r, g, b| {
-                // set_color теперь принимает Color (порт linux-коммита).
                 if let Err(e) = kb.set_color(Color::Rgb(r, g, b)) {
                     eprintln!("Error in set_color in cli.e131: {}", e);
                 }
@@ -130,7 +128,6 @@ fn main() {
         } else if cli.back_christmas {
             kb.run_christmas();
         } else if let Some(args) = &cli.back_breath {
-            // back_breath теперь Option<Vec<String>>: имя ("red") или RGB ("255 0 128").
             match parse_color_args(args).and_then(resolve_color) {
                 Ok((r, g, b)) => kb.run_breath(r, g, b),
                 Err(e) => {
@@ -146,8 +143,10 @@ fn main() {
 
     // Включить или выключить
     if cli.off {
-        if let Err(e) = kb.set_power(false) {
-            eprintln!("✗ Error turning off: {}", e);
+        if check_and_stop_daemon(&kb) {
+            if let Err(e) = kb.set_power(false) {
+                eprintln!("✗ Error turning off: {}", e);
+            }
         }
     } else if cli.on {
         if let Err(e) = kb.set_power(true) {
@@ -157,13 +156,15 @@ fn main() {
 
     // Включить заготовленные цвета или свой RGB
     if let Some(args) = &cli.color {
-        match parse_color_args(args) {
-            Ok(color) => {
-                if let Err(e) = kb.set_color(color) {
-                    eprintln!("❌ Error setting color: {}", e);
+        if check_and_stop_daemon(&kb) {
+            match parse_color_args(args) {
+                Ok(color) => {
+                    if let Err(e) = kb.set_color(color) {
+                        eprintln!("❌ Error setting color: {}", e);
+                    }
                 }
+                Err(e) => eprintln!("❌ Error: {}", e),
             }
-            Err(e) => eprintln!("❌ Error: {}", e),
         }
     }
 
@@ -178,34 +179,42 @@ fn main() {
 
     // Радуга
     if cli.back_rainbow {
-        if let Err(e) = kb.set_background_rainbow(true) {
-            eprintln!("✗ Error setting background: {}", e);
+        if check_and_stop_daemon(&kb) {
+            if let Err(e) = kb.set_background_rainbow(true) {
+                eprintln!("✗ Error setting background: {}", e);
+            }
         }
     }
 
     // Дыхание с готовым цветом или RGB
     if let Some(args) = &cli.back_breath {
-        match parse_color_args(args) {
-            Ok(color) => {
-                if let Err(e) = kb.set_background_breath(color) {
-                    eprintln!("❌ Error setting background breath: {}", e);
+        if check_and_stop_daemon(&kb) {
+            match parse_color_args(args) {
+                Ok(color) => {
+                    if let Err(e) = kb.set_background_breath(color) {
+                        eprintln!("❌ Error setting background breath: {}", e);
+                    }
                 }
+                Err(e) => eprintln!("❌ Error: {}", e),
             }
-            Err(e) => eprintln!("❌ Error: {}", e),
         }
     }
 
     // Рождественский эффект (временно)
     if cli.back_christmas {
-        if let Err(e) = kb.set_background_christmas(true) {
-            eprintln!("✗ Error setting background: {}", e)
+        if check_and_stop_daemon(&kb) {
+            if let Err(e) = kb.set_background_christmas(true) {
+                eprintln!("✗ Error setting background: {}", e)
+            }
         }
     }
 
     // Слушать E1.31 протокол
     if cli.e131 {
-        if let Err(e) = kb.set_background_listen_e131(true) {
-            eprintln!("✗ Error setting background E1.31: {}", e)
+        if check_and_stop_daemon(&kb) {
+            if let Err(e) = kb.set_background_listen_e131(true) {
+                eprintln!("✗ Error setting background E1.31: {}", e)
+            }
         }
     }
 
@@ -217,4 +226,28 @@ fn main() {
     }
 
     // --------------------------------
+}
+
+fn check_and_stop_daemon(kb: &dyn KeyboardBackend) -> bool {
+    if kb.is_daemon_running() {
+        print!("Background daemon already running, disable it? [y/N]: ");
+        let _ = std::io::stdout().flush();
+
+        let mut input = String::new();
+        if std::io::stdin().read_line(&mut input).is_ok() {
+            let answer = input.trim().to_lowercase();
+            if answer == "y" || answer == "yes" {
+                if let Err(e) = kb.set_stop() {
+                    eprintln!("✗ Error stopping daemon: {}", e);
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        println!("Cancelled.");
+        return false;
+    }
+
+    true
 }

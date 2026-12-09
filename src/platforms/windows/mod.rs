@@ -101,6 +101,19 @@ impl KeyboardBackend for KeyboardController {
     fn set_stop(&self) -> Result<(), String> {
         self.stop_service()
     }
+
+    fn is_daemon_running(&self) -> bool {
+        let pid_file = get_pid_file();
+        if let Ok(pid_str) = fs::read_to_string(&pid_file) {
+            if let Ok(pid) = pid_str.trim().parse::<u32>() {
+                if is_process_running(pid) {
+                    return true;
+                }
+            }
+        }
+        let _ = fs::remove_file(&pid_file);
+        false
+    }
 }
 
 impl KeyboardController {
@@ -143,7 +156,6 @@ impl KeyboardController {
             let phase = (f32::sin(elapsed * 2.5) + 1.0) / 2.0;
             let r = 255;
             let gb = (255.0 * phase).round() as u8;
-            // set_color теперь принимает Color, поэтому оборачиваем RGB в Color::Rgb
             if self.set_color(super::Color::Rgb(r, gb, gb)).is_err() {
                 return;
             }

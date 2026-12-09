@@ -25,5 +25,6 @@ pub trait KeyboardBackend {
     fn set_background_breath(&self, color: Color) -> Result<(), String>;
     fn set_background_christmas(&self, on: bool) -> Result<(), String>;
     fn set_background_listen_e131(&self, on: bool) -> Result<(), String>;
+    fn is_daemon_running(&self) -> bool;
     fn set_stop(&self) -> Result<(), String>;
 }

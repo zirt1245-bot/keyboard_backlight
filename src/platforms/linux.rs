@@ -37,9 +37,6 @@ impl KeyboardBackend for KeyboardController {
         fs::write(OFF_ON, value).map_err(|e| format!("Failed to set power: {}", e))
     }
 
-    /// Установка яркости. На Tuxedo клавиатуре яркость и включение/выключение
-    /// пишут в один и тот же sysfs-файл (`brightness`), поэтому установка
-    /// не нулевой яркости автоматически включает подсветку.
     fn set_brightness(&self, level: &str) -> Result<(), String> {
         let new_brightness = match level {
             s if s.ends_with('%') => {
@@ -65,46 +62,7 @@ impl KeyboardBackend for KeyboardController {
         if !on {
             return self.stop_daemon();
         }
-
-        // Проверяем, не запущен ли уже демон
-        if Path::new(PID_FILE).exists() {
-            if let Ok(pid_str) = fs::read_to_string(PID_FILE) {
-                if let Ok(pid) = pid_str.trim().parse::<u32>() {
-                    // kill -0 не посылает сигнал, только проверяет существование процесса
-                    if let Ok(output) = Command::new("kill").arg("-0").arg(pid.to_string()).output()
-                    {
-                        if output.status.success() {
-                            return Err("Background daemon already running".to_string());
-                        }
-                    }
-                }
-            }
-        }
-
-        match unsafe { fork() }.map_err(|_| "Fork failed".to_string())? {
-            ForkResult::Parent { child } => {
-                // Создаём PID-файл эксклюзивно (защита от гонки)
-                let mut pid_file = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(PID_FILE)
-                    .map_err(|e| {
-                        format!(
-                            "Failed to create PID file (daemon may already be running): {}",
-                            e
-                        )
-                    })?;
-                writeln!(pid_file, "{}", child)
-                    .map_err(|e| format!("Failed to write PID: {}", e))?;
-                Ok(())
-            }
-            ForkResult::Child => {
-                // Отсоединяемся от управляющего терминала, чтобы демон не умирал
-                // при закрытии сессии и не hielt stdin/stdout родителя
-                let _ = setsid();
-                run_rainbow_daemon();
-            }
-        }
+        self.spawn_daemon(|| run_rainbow_daemon())
     }
 
     fn set_background_breath(&self, color: super::Color) -> Result<(), String> {
@@ -112,111 +70,78 @@ impl KeyboardBackend for KeyboardController {
             Color::Name(name) => get_color_by_name(name).map_err(|e| e.to_string())?,
             Color::Rgb(r, g, b) => (r, g, b),
         };
-
-        // Проверяем, не запущен ли уже демон
-        if Path::new(PID_FILE).exists() {
-            if let Ok(pid_str) = fs::read_to_string(PID_FILE) {
-                if let Ok(pid) = pid_str.trim().parse::<u32>() {
-                    if let Ok(output) = Command::new("kill").arg("-0").arg(pid.to_string()).output()
-                    {
-                        if output.status.success() {
-                            return Err("Background daemon already running".to_string());
-                        }
-                    }
-                }
-            }
-        }
-
-        match unsafe { fork() }.map_err(|_| "Fork failed".to_string())? {
-            ForkResult::Parent { child } => {
-                let mut pid_file = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(PID_FILE)
-                    .map_err(|e| {
-                        format!(
-                            "Failed to create PID file (daemon may already be running): {}",
-                            e
-                        )
-                    })?;
-                writeln!(pid_file, "{}", child)
-                    .map_err(|e| format!("Failed to write PID: {}", e))?;
-                Ok(())
-            }
-            ForkResult::Child => {
-                let _ = setsid();
-                run_breath_daemon(r, g, b);
-            }
-        }
+        self.spawn_daemon(move || run_breath_daemon(r, g, b))
     }
 
     fn set_background_christmas(&self, on: bool) -> Result<(), String> {
         if !on {
             return self.stop_daemon();
         }
-
-        // Проверяем, не запущен ли уже демон
-        if Path::new(PID_FILE).exists() {
-            if let Ok(pid_str) = fs::read_to_string(PID_FILE) {
-                if let Ok(pid) = pid_str.trim().parse::<u32>() {
-                    if let Ok(output) = Command::new("kill").arg("-0").arg(pid.to_string()).output()
-                    {
-                        if output.status.success() {
-                            return Err("Background daemon already running".to_string());
-                        }
-                    }
-                }
-            }
-        }
-
-        match unsafe { fork() }.map_err(|_| "Fork failed".to_string())? {
-            ForkResult::Parent { child } => {
-                // Создаём PID-файл эксклюзивно (защита от гонки)
-                let mut pid_file = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(PID_FILE)
-                    .map_err(|e| {
-                        format!(
-                            "Failed to create PID file (daemon may already be running): {}",
-                            e
-                        )
-                    })?;
-                writeln!(pid_file, "{}", child)
-                    .map_err(|e| format!("Failed to write PID: {}", e))?;
-                Ok(())
-            }
-            ForkResult::Child => {
-                // Отсоединяемся от управляющего терминала, чтобы демон не умирал
-                // при закрытии сессии и не hielt stdin/stdout родителя
-                let _ = setsid();
-                run_christmas_daemon();
-            }
-        }
+        self.spawn_daemon(|| run_christmas_daemon())
     }
 
     fn set_background_listen_e131(&self, on: bool) -> Result<(), String> {
         if !on {
             return self.stop_daemon();
         }
+        self.spawn_daemon(|| {
+            let _ = run_e131_server("127.0.0.1:5568", |r, g, b| {
+                let _ = fs::write(LED, format!("{} {} {}", r, g, b));
+            });
+            std::process::exit(0);
+        })
+    }
 
-        // Проверяем, не запущен ли уже демон
-        if Path::new(PID_FILE).exists() {
-            if let Ok(pid_str) = fs::read_to_string(PID_FILE) {
-                if let Ok(pid) = pid_str.trim().parse::<u32>() {
-                    if let Ok(output) = Command::new("kill").arg("-0").arg(pid.to_string()).output()
-                    {
-                        if output.status.success() {
-                            return Err("Background daemon already running".to_string());
-                        }
+    fn set_stop(&self) -> Result<(), String> {
+        self.stop_daemon()
+    }
+
+    fn is_daemon_running(&self) -> bool {
+        if let Ok(pid_str) = fs::read_to_string(PID_FILE) {
+            if let Ok(pid) = pid_str.trim().parse::<u32>() {
+                if let Ok(out) = Command::new("kill").arg("-0").arg(pid.to_string()).output() {
+                    if out.status.success() {
+                        return true;
                     }
                 }
             }
         }
+        let _ = fs::remove_file(PID_FILE);
+        false
+    }
+}
+
+impl KeyboardController {
+    // Проверяет, жив ли процесс по PID. Если файл остался от мертвого процесса — удаляет его.
+    fn is_daemon_alive(&self) -> bool {
+        let Ok(pid_str) = fs::read_to_string(PID_FILE) else {
+            return false;
+        };
+
+        if let Ok(pid) = pid_str.trim().parse::<u32>() {
+            if let Ok(output) = Command::new("kill").arg("-0").arg(pid.to_string()).output() {
+                if output.status.success() {
+                    return true;
+                }
+            }
+        }
+
+        // Процесс мертв или файл поврежден — чистим за собой
+        let _ = fs::remove_file(PID_FILE);
+        false
+    }
+
+    // Единый метод запуска любого фонового режима
+    fn spawn_daemon<F>(&self, worker: F) -> Result<(), String>
+    where
+        F: FnOnce(),
+    {
+        if self.is_daemon_alive() {
+            return Err("Background daemon already running".to_string());
+        }
 
         match unsafe { fork() }.map_err(|_| "Fork failed".to_string())? {
             ForkResult::Parent { child } => {
-                // Создаём PID-файл эксклюзивно (защита от гонки)
                 let mut pid_file = OpenOptions::new()
                     .write(true)
                     .create_new(true)
@@ -232,23 +157,13 @@ impl KeyboardBackend for KeyboardController {
                 Ok(())
             }
             ForkResult::Child => {
-                // Отсоединяемся от управляющего терминала, чтобы демон не умирал
-                // при закрытии сессии и не hielt stdin/stdout родителя
                 let _ = setsid();
-                let _ = run_e131_server("127.0.0.1:5568", |r, g, b| {
-                    let _ = fs::write(LED, format!("{} {} {}", r, g, b));
-                });
+                worker();
                 std::process::exit(0);
             }
         }
     }
 
-    fn set_stop(&self) -> Result<(), String> {
-        self.stop_daemon()
-    }
-}
-
-impl KeyboardController {
     fn stop_daemon(&self) -> Result<(), String> {
         if !Path::new(PID_FILE).exists() {
             return Err("No daemon running".to_string());
