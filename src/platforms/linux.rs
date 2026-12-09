@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use crate::name_color::get_color_by_name;
 use crate::platforms::rainbow::hsv_to_rgb;
-use crate::platforms::KeyboardBackend;
+use crate::platforms::{Color, KeyboardBackend};
 
 pub const LED: &str =
     "/sys/devices/platform/tuxedo_keyboard/leds/rgb:kbd_backlight/multi_intensity";
@@ -22,7 +22,12 @@ const E131_HEADER_ID: &[u8; 12] = b"ASC-E1.17\0\0\0";
 pub struct KeyboardController;
 
 impl KeyboardBackend for KeyboardController {
-    fn set_color(&self, r: u8, g: u8, b: u8) -> Result<(), String> {
+    fn set_color(&self, color: super::Color) -> Result<(), String> {
+        let (r, g, b) = match color {
+            super::Color::Name(name) => get_color_by_name(name).map_err(|e| e.to_string())?,
+            super::Color::Rgb(r, g, b) => (r, g, b),
+        };
+
         let color_str = format!("{} {} {}", r, g, b);
         fs::write(LED, &color_str).map_err(|e| format!("Failed to write color: {}", e))
     }
@@ -34,7 +39,7 @@ impl KeyboardBackend for KeyboardController {
 
     /// Установка яркости. На Tuxedo клавиатуре яркость и включение/выключение
     /// пишут в один и тот же sysfs-файл (`brightness`), поэтому установка
-    /// ненулевой яркости автоматически включает подсветку.
+    /// не нулевой яркости автоматически включает подсветку.
     fn set_brightness(&self, level: &str) -> Result<(), String> {
         let new_brightness = match level {
             s if s.ends_with('%') => {
@@ -102,8 +107,11 @@ impl KeyboardBackend for KeyboardController {
         }
     }
 
-    fn set_background_breath(&self, color_name: &str) -> Result<(), String> {
-        let (r, g, b) = get_color_by_name(color_name).map_err(|e| e.to_string())?;
+    fn set_background_breath(&self, color: super::Color) -> Result<(), String> {
+        let (r, g, b) = match color {
+            Color::Name(name) => get_color_by_name(name).map_err(|e| e.to_string())?,
+            Color::Rgb(r, g, b) => (r, g, b),
+        };
 
         // Проверяем, не запущен ли уже демон
         if Path::new(PID_FILE).exists() {
@@ -187,7 +195,7 @@ impl KeyboardBackend for KeyboardController {
         }
     }
 
-    fn set_background_listen_openrgb(&self, on: bool) -> Result<(), String> {
+    fn set_background_listen_e131(&self, on: bool) -> Result<(), String> {
         if !on {
             return self.stop_daemon();
         }

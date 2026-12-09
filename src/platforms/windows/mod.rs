@@ -75,11 +75,11 @@ impl KeyboardBackend for KeyboardController {
         self.spawn_daemon(&["--back-christmas".to_string()])
     }
 
-    fn set_background_listen_openrgb(&self, on: bool) -> Result<(), String> {
+    fn set_background_listen_e131(&self, on: bool) -> Result<(), String> {
         if !on {
             return self.stop_service();
         }
-        self.spawn_daemon(&["--openrgb".to_string()])
+        self.spawn_daemon(&["--e131".to_string()])
     }
 
     fn set_stop(&self) -> Result<(), String> {

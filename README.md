@@ -21,6 +21,10 @@ The program writes directly to `/sys/devices/platform/tuxedo_keyboard/leds/rgb:k
 
 Works on Clevo laptops through WMI. You need to run the program as Administrator.
 
+## Device
+
+Tested on **GIGABYTE G6X9KG** only, but should work on other Clevo-based devices that support the `CLEVO_GET` interface.
+
 ## Usage
 
 ```bash
@@ -48,6 +52,9 @@ keyboard_backlight --back-breath red
 
 # Stop effects
 keyboard_backlight --stop
+
+# Listen for E1.31
+keyboard_backlight --e131
 ```
 
 ## Driver info
@@ -58,6 +65,21 @@ For Windows it uses the `CLEVO_GET` WMI interface.
 The Linux driver source is available here:
 https://github.com/wessel-novacustom/clevo-keyboard
 
+## OpenRGB Integration
+
+You can sync your keyboard backlight with OpenRGB using the E1.31 protocol.
+
+1. Run `keyboard_backlight` in listener mode.
+2. Open **OpenRGB** and go to **Settings** -> **E1.31 Devices**.
+3. Add a new device with the following parameters:
+   - **IP Address:** `127.0.0.1`
+   - **Port:** `5568`
+   - **Universe:** `1`
+   - **Universe Size:** `510 or 512`
+   - **Type:** `RGB`
+4. Click **Save** and rescan devices to start controlling your keyboard from OpenRGB.
+
+
 ## Build
 
 ```bash
@@ -65,8 +87,3 @@ cargo build --release
 ```
 
 The binary will be in `target/keyboard_backlight`.
-
-## Tested
-
-- 12 unit tests pass
-- Code compiles without warnings

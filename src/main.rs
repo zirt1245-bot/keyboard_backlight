@@ -1,22 +1,30 @@
 mod name_color;
 mod platforms;
 
+use clap::builder::styling::{AnsiColor, Effects, Styles};
 use clap::Parser;
-use name_color::get_color_by_name;
 use platforms::backend;
+use platforms::Color;
 use platforms::KeyboardBackend;
+
+fn help_styles() -> Styles {
+    Styles::styled()
+        .header(AnsiColor::Yellow.on_default() | Effects::BOLD)
+        .usage(AnsiColor::Yellow.on_default() | Effects::BOLD)
+        .literal(AnsiColor::Green.on_default() | Effects::BOLD)
+        .placeholder(AnsiColor::Cyan.on_default())
+}
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "Backlight",
+    name = "keyboard_backlight",
     version,
-    about = "Control keyboard backlight color and effects"
+    about = "Control keyboard backlight color and effects",
+    styles = help_styles(),
+    arg_required_else_help = true,
+    after_help = "Examples:\n  keyboard_backlight -c red\n  keyboard_backlight --back-breath 255 0 128\n  keyboard_backlight -b 50%",
 )]
 struct Cli {
-    /// Set custom RGB color (e.g., --rgb 255 0 0)
-    #[arg(long, num_args = 3, value_names = ["RED", "GREEN", "BLUE"])]
-    rgb: Option<Vec<u8>>,
-
     /// Turn backlight off
     #[arg(long)]
     off: bool,
@@ -25,9 +33,9 @@ struct Cli {
     #[arg(long)]
     on: bool,
 
-    /// Set color by name: red, green, blue, etc., or random
-    #[arg(short, long)]
-    color: Option<String>,
+    /// Set static color by name (e.g., red, random) or RGB values (e.g., 255 0 0) [default: white]
+    #[arg(short, long, num_args = 0..=3, value_name = "COLOR | R G B", default_missing_value = "white")]
+    color: Option<Vec<String>>,
 
     /// Brightness (Windows: 1-4, Linux: 0-255 or 0%-100%)
     #[arg(short, long)]
@@ -37,29 +45,51 @@ struct Cli {
     #[arg(long)]
     back_rainbow: bool,
 
-    /// Background breathing effect: red, green, blue, etc., or random (white by default)
-    #[arg(long, num_args = 0..=1, default_missing_value = "white")]
-    back_breath: Option<String>,
+    /// Set breathing effect color by name or RGB values [default: white]
+    #[arg(long, num_args = 0..=3, value_name = "COLOR | R G B", default_missing_value = "white")]
+    back_breath: Option<Vec<String>>,
 
     /// Christmas effect
     #[arg(long)]
     back_christmas: bool,
 
     /// Stop backgound effect
-    #[arg(long)]
+    #[arg(long, short)]
     stop: bool,
 
-    /// Listen for OpenRGB E1.31 packets (127.0.0.1:5568, E1:31)
+    /// Listen E1.31 packets (127.0.0.1:5568)
     #[arg(long)]
-    openrgb: bool,
+    e131: bool,
 
     #[arg(long, hide = true)]
     internal_daemon: bool,
 }
 
+fn parse_color_args(args: &[String]) -> Result<Color<'_>, String> {
+    match args.len() {
+        1 => Ok(Color::Name(&args[0])),
+        3 => {
+            let r = args[0]
+                .parse::<u8>()
+                .map_err(|_| format!("Invalid RED value: {}", args[0]))?;
+            let g = args[1]
+                .parse::<u8>()
+                .map_err(|_| format!("Invalid GREEN value: {}", args[1]))?;
+            let b = args[2]
+                .parse::<u8>()
+                .map_err(|_| format!("Invalid BLUE value: {}", args[2]))?;
+            Ok(Color::Rgb(r, g, b))
+        }
+        _ => Err("Expected 1 color name (e.g. 'red') or 3 RGB values (e.g. '255 0 0')".to_string()),
+    }
+}
+
 fn main() {
+    // TODO: При переключении любого аргумента проверять на наличие демона и если есть, вывести в терминал предупреждение и спросить "Disable the daemon? y/n"
+
     let cli = Cli::parse();
 
+    // Инициализация
     let kb = match backend::init_backend() {
         Ok(controller) => controller,
         Err(e) => {
@@ -68,9 +98,10 @@ fn main() {
         }
     };
 
+    // Аргументы для Windows
     #[cfg(target_os = "windows")]
     if cli.internal_daemon {
-        if cli.openrgb {
+        if cli.e131 {
             if let Err(e) = kb.run_e131_server("127.0.0.1:5568", |r, g, b| {
                 if let Err(e) = kb.set_color(r, g, b) {
                     eprintln!("Error in set_color in cli.openrgb: {}", e);
@@ -94,6 +125,7 @@ fn main() {
         return;
     }
 
+    // Включить или выключить
     if cli.off {
         if let Err(e) = kb.set_power(false) {
             eprintln!("✗ Error turning off: {}", e);
@@ -104,63 +136,66 @@ fn main() {
         }
     }
 
-    if let Some(rgb_values) = cli.rgb {
-        if rgb_values.len() == 3 {
-            if let Err(e) = kb.set_color(rgb_values[0], rgb_values[1], rgb_values[2]) {
-                eprintln!("✗ Error setting color: {}", e);
-            }
-        }
-    }
-
-    if let Some(color_name) = cli.color {
-        match get_color_by_name(&color_name) {
-            Ok((r, g, b)) => {
-                if let Err(e) = kb.set_color(r, g, b) {
-                    eprintln!("✗ Error setting color: {}", e);
+    // Включить заготовленные цвета или свой RGB
+    if let Some(args) = &cli.color {
+        match parse_color_args(args) {
+            Ok(color) => {
+                if let Err(e) = kb.set_color(color) {
+                    eprintln!("❌ Error setting color: {}", e);
                 }
             }
-            Err(e) => eprintln!("✗ {}", e),
+            Err(e) => eprintln!("❌ Error: {}", e),
         }
     }
 
+    // Яркость
     if let Some(brightness_input) = cli.brightness {
         if let Err(e) = kb.set_brightness(&brightness_input) {
             eprintln!("✗ Error: {}", e);
         }
     }
 
+    // Эффекты/Демоны --------------------------------------
+
+    // Радуга
     if cli.back_rainbow {
         if let Err(e) = kb.set_background_rainbow(true) {
             eprintln!("✗ Error setting background: {}", e);
         }
     }
 
-    if let Some(color_name) = cli.back_breath {
-        match get_color_by_name(&color_name) {
-            Ok(_) => {
-                if let Err(e) = kb.set_background_breath(&color_name) {
-                    eprintln!("✗ Error setting background breath: {}", e);
+    // Дыхание с готовым цветом или RGB
+    if let Some(args) = &cli.back_breath {
+        match parse_color_args(args) {
+            Ok(color) => {
+                if let Err(e) = kb.set_background_breath(color) {
+                    eprintln!("❌ Error setting background breath: {}", e);
                 }
             }
-            Err(e) => eprintln!("✗ {}", e),
+            Err(e) => eprintln!("❌ Error: {}", e),
         }
-    };
+    }
 
+    // Рождественский эффект (временно)
     if cli.back_christmas {
         if let Err(e) = kb.set_background_christmas(true) {
             eprintln!("✗ Error setting background: {}", e)
         }
     }
 
-    if cli.openrgb {
-        if let Err(e) = kb.set_background_listen_openrgb(true) {
-            eprintln!("✗ Error setting background OpenRGB: {}", e)
+    // Слушать E1.31 протокол
+    if cli.e131 {
+        if let Err(e) = kb.set_background_listen_e131(true) {
+            eprintln!("✗ Error setting background E1.31: {}", e)
         }
     }
 
+    // Остановить любой демоны
     if cli.stop {
         if let Err(e) = kb.set_stop() {
             eprintln!("✗ Error stopping background: {}", e);
         }
     }
+
+    // --------------------------------
 }
