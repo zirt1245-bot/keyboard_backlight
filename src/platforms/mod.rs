@@ -1,4 +1,5 @@
-pub mod rainbow;
+pub mod name_color;
+pub mod server;
 
 #[cfg(target_os = "windows")]
 pub mod windows;

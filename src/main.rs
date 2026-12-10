@@ -1,4 +1,3 @@
-mod name_color;
 mod platforms;
 
 use clap::builder::styling::{AnsiColor, Effects, Styles};
@@ -7,6 +6,10 @@ use platforms::backend;
 use platforms::Color;
 use platforms::KeyboardBackend;
 use std::io::Write;
+
+use platforms::name_color;
+#[cfg(target_os = "windows")]
+use platforms::server::run_e131_server;
 
 fn help_styles() -> Styles {
     Styles::styled()
@@ -18,7 +21,7 @@ fn help_styles() -> Styles {
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "keyboard_backlight",
+    name = "Clevo-RGB",
     version,
     about = "Control keyboard backlight color and effects",
     styles = help_styles(),
@@ -66,6 +69,7 @@ struct Cli {
     #[arg(long)]
     list_colors: bool,
 
+    //--------------------------
     #[arg(long, hide = true)]
     internal_daemon: bool,
 }
@@ -118,7 +122,7 @@ fn main() {
     #[cfg(target_os = "windows")]
     if cli.internal_daemon {
         if cli.e131 {
-            if let Err(e) = kb.run_e131_server("127.0.0.1:5568", |r, g, b| {
+            if let Err(e) = run_e131_server("127.0.0.1:5568", |r, g, b| {
                 if let Err(e) = kb.set_color(Color::Rgb(r, g, b)) {
                     eprintln!("Error in set_color in cli.e131: {}", e);
                 }

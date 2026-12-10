@@ -1,4 +1,4 @@
-# keyboard_backlight
+# Clevo-RGB
 
 Small tool to change your keyboard backlight color.
 
@@ -79,6 +79,7 @@ You can sync your keyboard backlight with OpenRGB using the E1.31 protocol.
    - **Type:** `RGB`
 4. Click **Save** and rescan devices to start controlling your keyboard from OpenRGB.
 
+You can enable the SDK server to allow other utilities to connect.
 
 ## Build
 
@@ -86,4 +87,4 @@ You can sync your keyboard backlight with OpenRGB using the E1.31 protocol.
 cargo build --release
 ```
 
-The binary will be in `target/keyboard_backlight`.
+The binary will be in `target/release/keyboard_backlight`.

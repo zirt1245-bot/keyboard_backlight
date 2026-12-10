@@ -1,16 +1,17 @@
 [package]
-name = "keyboard_backlight"
+name = "Clevo-RGB"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
 clap = { version = "4", features = ["derive", "color"] }
 colored = "3.1.1"
-nix = { version = "0.27", features = ["process"] }
 rand = "0.10"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.27", features = ["process"] }
+
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-service = "0.6"
 windows = { version = "0.58", features = [
     "Win32_System_Com",
     "Win32_System_Wmi",

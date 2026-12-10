@@ -1,23 +1,19 @@
 use nix::unistd::{fork, setsid, ForkResult};
 use std::fs::{self, OpenOptions};
-use std::io;
 use std::io::Write;
-use std::net::UdpSocket;
 use std::path::Path;
 use std::process::Command;
 use std::thread::sleep;
 use std::time::Duration;
 
 use crate::name_color::get_color_by_name;
-use crate::platforms::rainbow::hsv_to_rgb;
+use crate::platforms::server::run_e131_server;
 use crate::platforms::{Color, KeyboardBackend};
 
 pub const LED: &str =
     "/sys/devices/platform/tuxedo_keyboard/leds/rgb:kbd_backlight/multi_intensity";
 pub const OFF_ON: &str = "/sys/devices/platform/tuxedo_keyboard/leds/rgb:kbd_backlight/brightness";
 pub const PID_FILE: &str = "/tmp/backlight_background.pid";
-
-const E131_HEADER_ID: &[u8; 12] = b"ASC-E1.17\0\0\0";
 
 pub struct KeyboardController;
 
@@ -217,7 +213,7 @@ fn run_rainbow_daemon() -> ! {
     std::process::exit(0);
 }
 
-/// Фоновый демон дыхания: плавно меняет яркость базового цвета по синусу.
+// Фоновый демон дыхания: плавно меняет яркость базового цвета по синусу.
 fn run_breath_daemon(base_r: u8, base_g: u8, base_b: u8) -> ! {
     let start_time = std::time::Instant::now();
     loop {
@@ -258,36 +254,22 @@ fn run_christmas_daemon() -> ! {
     std::process::exit(0);
 }
 
-fn run_e131_server<F>(bind_addr: &str, mut apply_color: F) -> io::Result<()>
-where
-    F: FnMut(u8, u8, u8),
-{
-    let socket = UdpSocket::bind(bind_addr)?;
-    // Стандартный максимальный размер пакета E1.31 — 638 байт
-    let mut buf = [0u8; 640];
-    let mut last_rgb: Option<(u8, u8, u8)> = None;
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (u8, u8, u8) {
+    let i = (h * 6.0).floor() as i32;
+    let f = h * 6.0 - i as f32;
 
-    loop {
-        // Блокирующее чтение: поток спит и не грузит CPU, пока не придет пакет
-        let (len, _addr) = socket.recv_from(&mut buf)?;
+    let p = (v * (1.0 - s) * 255.0) as u8;
+    let q = (v * (1.0 - s * f) * 255.0) as u8;
+    let t = (v * (1.0 - s * (1.0 - f)) * 255.0) as u8;
+    let v_u8 = (v * 255.0) as u8;
 
-        // Проверяем, что пакет достаточно длинный и это действительно E1.31
-        if len >= 129
-            && &buf[4..16] == E131_HEADER_ID
-            && &buf[18..22] == &[0, 0, 0, 4]
-            && buf[125] == 0
-        {
-            let r = buf[126];
-            let g = buf[127];
-            let b = buf[128];
-            let current_rgb = (r, g, b);
-
-            // Обновляем подсветку только если цвет реально изменился
-            if last_rgb != Some(current_rgb) {
-                apply_color(r, g, b);
-                last_rgb = Some(current_rgb);
-            }
-        }
+    match i % 6 {
+        0 => (v_u8, t, p),
+        1 => (q, v_u8, p),
+        2 => (p, v_u8, t),
+        3 => (p, q, v_u8),
+        4 => (t, p, v_u8),
+        _ => (v_u8, p, q),
     }
 }
 

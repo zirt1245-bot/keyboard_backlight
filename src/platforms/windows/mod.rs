@@ -2,8 +2,6 @@ pub mod keyboard;
 pub mod wmi;
 
 use std::fs;
-use std::io;
-use std::net::UdpSocket;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -12,13 +10,10 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use crate::name_color::get_color_by_name;
-use crate::platforms::rainbow::hsv_to_rgb;
 use crate::platforms::KeyboardBackend;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const DETACHED_PROCESS: u32 = 0x00000008;
-
-const E131_HEADER_ID: &[u8; 12] = b"ASC-E1.17\0\0\0";
 
 fn get_pid_file() -> String {
     std::env::temp_dir()
@@ -202,55 +197,6 @@ impl KeyboardController {
         }
     }
 
-    pub fn run_e131_server<F>(&self, bind_addr: &str, mut apply_color: F) -> io::Result<()>
-    where
-        F: FnMut(u8, u8, u8),
-    {
-        let socket = UdpSocket::bind(bind_addr)?;
-        socket.set_nonblocking(true)?;
-
-        let mut buf = [0u8; 640];
-        let mut last_rgb: Option<(u8, u8, u8)> = None;
-
-        const MAX_DRAIN_PER_PASS: usize = 128;
-
-        loop {
-            let (len, _addr) = match socket.recv_from(&mut buf) {
-                Ok(received) => received,
-                // Пакетов пока нет — короткая пауза, чтобы не жечь CPU вхолостую
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    sleep(Duration::from_millis(1));
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-
-            // Первый пакет за проход + всё, что уже успело накопиться.
-            // Оставляем последний валидный цвет, остальные кадры отбрасываем.
-            let mut latest_rgb = parse_e131_packet(&buf[..len]);
-
-            for _ in 0..MAX_DRAIN_PER_PASS {
-                match socket.recv_from(&mut buf) {
-                    Ok((len, _addr)) => {
-                        if let Some(rgb) = parse_e131_packet(&buf[..len]) {
-                            latest_rgb = Some(rgb);
-                        }
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                    Err(e) => return Err(e),
-                }
-            }
-
-            // Обновляем подсветку только если итоговый цвет реально изменился
-            if let Some(rgb) = latest_rgb {
-                if last_rgb != Some(rgb) {
-                    apply_color(rgb.0, rgb.1, rgb.2);
-                    last_rgb = Some(rgb);
-                }
-            }
-        }
-    }
-
     fn stop_service(&self) -> Result<(), String> {
         let pid_file = get_pid_file();
 
@@ -283,22 +229,6 @@ impl KeyboardController {
     }
 }
 
-fn parse_e131_packet(packet: &[u8]) -> Option<(u8, u8, u8)> {
-    // 4..16   — ACN packet identifier ("ASC-E1.17\0\0\0")
-    // 18..22  — вектор DMP (0x00000004)
-    // 125     — start code (0x00 = данные RGB)
-    // 126..129 — первый пиксель
-    if packet.len() >= 129
-        && &packet[4..16] == E131_HEADER_ID
-        && &packet[18..22] == &[0, 0, 0, 4]
-        && packet[125] == 0
-    {
-        Some((packet[126], packet[127], packet[128]))
-    } else {
-        None
-    }
-}
-
 fn is_process_running(pid: u32) -> bool {
     Command::new("tasklist")
         .args(&["/FI", &format!("PID eq {}", pid)])
@@ -323,11 +253,30 @@ pub fn init_backend() -> Result<KeyboardController, String> {
     }
 }
 
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (u8, u8, u8) {
+    let i = (h * 6.0).floor() as i32;
+    let f = h * 6.0 - i as f32;
+
+    let p = (v * (1.0 - s) * 255.0) as u8;
+    let q = (v * (1.0 - s * f) * 255.0) as u8;
+    let t = (v * (1.0 - s * (1.0 - f)) * 255.0) as u8;
+    let v_u8 = (v * 255.0) as u8;
+
+    match i % 6 {
+        0 => (v_u8, t, p),
+        1 => (q, v_u8, p),
+        2 => (p, v_u8, t),
+        3 => (p, q, v_u8),
+        4 => (t, p, v_u8),
+        _ => (v_u8, p, q),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Собирает минимальный валидный пакет E1.31 с заданным цветом.
+    // Собирает минимальный валидный пакет E1.31 с заданным цветом.
     fn e131_packet(r: u8, g: u8, b: u8) -> [u8; 129] {
         let mut packet = [0u8; 129];
         packet[4..16].copy_from_slice(E131_HEADER_ID);
@@ -363,5 +312,49 @@ mod tests {
         let mut packet = e131_packet(10, 20, 30);
         packet[125] = 1;
         assert_eq!(parse_e131_packet(&packet), None);
+    }
+
+    #[test]
+    fn test_hsv_red() {
+        // h=0, s=1, v=1 → pure red
+        assert_eq!(hsv_to_rgb(0.0, 1.0, 1.0), (255, 0, 0));
+    }
+
+    #[test]
+    fn test_hsv_green() {
+        // h=1/3, s=1, v=1 → pure green
+        assert_eq!(hsv_to_rgb(1.0 / 3.0, 1.0, 1.0), (0, 255, 0));
+    }
+
+    #[test]
+    fn test_hsv_blue() {
+        // h=2/3, s=1, v=1 → pure blue
+        assert_eq!(hsv_to_rgb(2.0 / 3.0, 1.0, 1.0), (0, 0, 255));
+    }
+
+    #[test]
+    fn test_hsv_white_when_saturation_zero() {
+        // s=0 → grayscale, v=1 → white
+        assert_eq!(hsv_to_rgb(0.5, 0.0, 1.0), (255, 255, 255));
+        assert_eq!(hsv_to_rgb(0.0, 0.0, 1.0), (255, 255, 255));
+    }
+
+    #[test]
+    fn test_hsv_black_when_value_zero() {
+        // v=0 → black regardless of hue/saturation
+        assert_eq!(hsv_to_rgb(0.0, 1.0, 0.0), (0, 0, 0));
+        assert_eq!(hsv_to_rgb(0.5, 1.0, 0.0), (0, 0, 0));
+    }
+
+    #[test]
+    fn test_hsv_wraps_at_one() {
+        // h=1.0 should wrap to same as h=0.0
+        assert_eq!(hsv_to_rgb(1.0, 1.0, 1.0), hsv_to_rgb(0.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn test_hsv_half_brightness() {
+        // v=0.5 → colors at half intensity
+        assert_eq!(hsv_to_rgb(0.0, 1.0, 0.5), (127, 0, 0));
     }
 }
