@@ -9,6 +9,7 @@ Small tool to change your keyboard backlight color.
 - Adjust brightness (Linux: 0-255 or percentages, Windows: 1-4)
 - Run rainbow animation
 - Run breathing (color fades in and out)
+- Sync with OpenRGB via E1.31 or DDP protocols
 - Stop any running effects
 
 ## Linux (Tuxedo)
@@ -55,6 +56,9 @@ keyboard_backlight --stop
 
 # Listen for E1.31
 keyboard_backlight --e131
+
+# Listen for DDP
+keyboard_backlight --ddp
 ```
 
 ## Driver info
@@ -67,9 +71,22 @@ https://github.com/wessel-novacustom/clevo-keyboard
 
 ## OpenRGB Integration
 
-You can sync your keyboard backlight with OpenRGB using the E1.31 protocol.
+You can sync your keyboard backlight with OpenRGB using either the **DDP** or **E1.31** protocol.
 
-1. Run `keyboard_backlight` in listener mode.
+### Option 1: DDP (Recommended)
+
+1. Run `keyboard_backlight --ddp` in listener mode.
+2. Open **OpenRGB** and go to **Settings** -> **DDP Devices** (or **Add Device** -> **DDP**).
+3. Add a new device with the following parameters:
+   - **IP Address:** `127.0.0.1`
+   - **Port:** `4048`
+   - **LED Count:** `1`
+   - **Timeout (ms):** `0`
+4. Click **Save** and rescan devices to start controlling your keyboard from OpenRGB.
+
+### Option 2: E1.31
+
+1. Run `keyboard_backlight --e131` in listener mode.
 2. Open **OpenRGB** and go to **Settings** -> **E1.31 Devices**.
 3. Add a new device with the following parameters:
    - **IP Address:** `127.0.0.1`

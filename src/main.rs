@@ -9,7 +9,7 @@ use std::io::Write;
 
 use platforms::name_color;
 #[cfg(target_os = "windows")]
-use platforms::server::run_e131_server;
+use platforms::server::{run_ddp_server, run_e131_server};
 
 fn help_styles() -> Styles {
     Styles::styled()
@@ -64,6 +64,10 @@ struct Cli {
     /// Listen E1.31 packets (127.0.0.1:5568)
     #[arg(long)]
     e131: bool,
+
+    /// Listen DDP packets (127.0.0.1:4048)
+    #[arg(long)]
+    ddp: bool,
 
     /// Show all available colors
     #[arg(long)]
@@ -128,6 +132,14 @@ fn main() {
                 }
             }) {
                 eprintln!("Error running E1.31 server: {}", e);
+            };
+        } else if cli.ddp {
+            if let Err(e) = run_ddp_server("127.0.0.1:4048", |r, g, b| {
+                if let Err(e) = kb.set_color(Color::Rgb(r, g, b)) {
+                    eprintln!("Error in set_color in cli.ddp: {}", e);
+                }
+            }) {
+                eprintln!("Error running DDP server: {}", e);
             };
         } else if cli.back_christmas {
             kb.run_christmas();
@@ -218,6 +230,15 @@ fn main() {
         if check_and_stop_daemon(&kb) {
             if let Err(e) = kb.set_background_listen_e131(true) {
                 eprintln!("✗ Error setting background E1.31: {}", e)
+            }
+        }
+    }
+
+    // Слушать DPP протокол
+    if cli.ddp {
+        if check_and_stop_daemon(&kb) {
+            if let Err(e) = kb.set_background_listen_ddp(true) {
+                eprintln!("✗ Error setting background DDP: {}", e)
             }
         }
     }

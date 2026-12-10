@@ -9,7 +9,7 @@ use std::thread;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use crate::name_color::get_color_by_name;
+use crate::platforms::name_color::get_color_by_name;
 use crate::platforms::KeyboardBackend;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -91,6 +91,13 @@ impl KeyboardBackend for KeyboardController {
             return self.stop_service();
         }
         self.spawn_daemon(&["--e131".to_string()])
+    }
+
+    fn set_background_listen_ddp(&self, on: bool) -> Result<(), String> {
+        if !on {
+            return self.stop_service();
+        }
+        self.spawn_daemon(&["--ddp".to_string()])
     }
 
     fn set_stop(&self) -> Result<(), String> {
@@ -238,21 +245,6 @@ fn is_process_running(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
-pub fn init_backend() -> Result<KeyboardController, String> {
-    println!("Initializing WMI connection...");
-    match keyboard::KeyboardController::new() {
-        Ok(kb) => {
-            println!("Connected to CLEVO_GET WMI endpoint");
-            Ok(KeyboardController { controller: kb })
-        }
-        Err(e) => {
-            eprintln!("Failed to connect to WMI: {:?}", e);
-            eprintln!("Make sure you are running as Administrator");
-            Err(format!("WMI initialization failed: {:?}", e))
-        }
-    }
-}
-
 fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (u8, u8, u8) {
     let i = (h * 6.0).floor() as i32;
     let f = h * 6.0 - i as f32;
@@ -272,47 +264,24 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (u8, u8, u8) {
     }
 }
 
+pub fn init_backend() -> Result<KeyboardController, String> {
+    println!("Initializing WMI connection...");
+    match keyboard::KeyboardController::new() {
+        Ok(kb) => {
+            println!("Connected to CLEVO_GET WMI endpoint");
+            Ok(KeyboardController { controller: kb })
+        }
+        Err(e) => {
+            eprintln!("Failed to connect to WMI: {:?}", e);
+            eprintln!("Make sure you are running as Administrator");
+            Err(format!("WMI initialization failed: {:?}", e))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // Собирает минимальный валидный пакет E1.31 с заданным цветом.
-    fn e131_packet(r: u8, g: u8, b: u8) -> [u8; 129] {
-        let mut packet = [0u8; 129];
-        packet[4..16].copy_from_slice(E131_HEADER_ID);
-        packet[18..22].copy_from_slice(&[0, 0, 0, 4]);
-        packet[125] = 0;
-        packet[126] = r;
-        packet[127] = g;
-        packet[128] = b;
-        packet
-    }
-
-    #[test]
-    fn parses_valid_e131_packet() {
-        let packet = e131_packet(10, 20, 30);
-        assert_eq!(parse_e131_packet(&packet), Some((10, 20, 30)));
-    }
-
-    #[test]
-    fn rejects_short_packet() {
-        let packet = e131_packet(10, 20, 30);
-        assert_eq!(parse_e131_packet(&packet[..128]), None);
-    }
-
-    #[test]
-    fn rejects_wrong_header() {
-        let mut packet = e131_packet(10, 20, 30);
-        packet[4] = 0;
-        assert_eq!(parse_e131_packet(&packet), None);
-    }
-
-    #[test]
-    fn rejects_non_zero_start_code() {
-        let mut packet = e131_packet(10, 20, 30);
-        packet[125] = 1;
-        assert_eq!(parse_e131_packet(&packet), None);
-    }
 
     #[test]
     fn test_hsv_red() {

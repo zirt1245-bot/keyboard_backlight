@@ -7,7 +7,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use crate::name_color::get_color_by_name;
-use crate::platforms::server::run_e131_server;
+use crate::platforms::server::{run_ddp_server, run_e131_server};
 use crate::platforms::{Color, KeyboardBackend};
 
 pub const LED: &str =
@@ -82,6 +82,18 @@ impl KeyboardBackend for KeyboardController {
         }
         self.spawn_daemon(|| {
             let _ = run_e131_server("127.0.0.1:5568", |r, g, b| {
+                let _ = fs::write(LED, format!("{} {} {}", r, g, b));
+            });
+            std::process::exit(0);
+        })
+    }
+
+    fn set_background_listen_ddp(&self, on: bool) -> Result<(), String> {
+        if !on {
+            return self.stop_daemon();
+        }
+        self.spawn_daemon(|| {
+            let _ = run_ddp_server("127.0.0.1:4048", |r, g, b| {
                 let _ = fs::write(LED, format!("{} {} {}", r, g, b));
             });
             std::process::exit(0);
